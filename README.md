@@ -75,7 +75,7 @@ To enable the Gemini AI predictions:
 
 1. Obtain an API key from [Google AI Studio](https://aistudio.google.com/app/apikey).
 2. Add `GEMINI_API_KEY=your_api_key` to your `.env` file.
-3. The script will automatically format your historical spreadsheet data into JSON and pass it to Gemini for pattern analysis whenever new rows are found. Predictions are sent to the Discord webhook.
+3. The script will automatically format your historical spreadsheet data into compact CSV and pass it to Gemini for pattern analysis whenever new rows are found. Predictions are sent to the Discord webhook.
 
 ## Usage
 
@@ -106,7 +106,7 @@ To run this script automatically (e.g., every hour), you can use `cron` on Linux
 - `index.js`: Main entry point. Orchestrates scraping, deduplication, and updating.
 - `scraper.js`: Handles fetching and parsing data from OpenInsider.
 - `sheets.js`: Manages Google Sheets API interactions (read, write, prepend).
-- `gemini.js`: Handles formatting spreadsheet data into JSON and querying the Gemini API for analysis.
+- `gemini.js`: Handles formatting spreadsheet data into compact CSV and querying the Gemini API for analysis.
 - `package.json`: Project dependencies and scripts.
 
 ## Dependencies

@@ -165,6 +165,86 @@ async function callModelWithRetry({ model, apiKey, prompt, thinkingLevel, maxRet
 }
 
 /**
+ * Shortens OpenInsider trade types (e.g. "P - Purchase" -> "P", "S - Sale+OE" -> "S+OE").
+ * @param {string} rawType
+ * @returns {string}
+ */
+function compactTradeType(rawType) {
+  const normalized = String(rawType || '').trim();
+  if (/^P\b/i.test(normalized)) return 'P';
+  if (/^S\b.*\+OE/i.test(normalized)) return 'S+OE';
+  if (/^S\b/i.test(normalized)) return 'S';
+  return normalized;
+}
+
+/**
+ * Strips currency symbols, leading plus signs, and thousands commas from numeric strings.
+ * @param {string|number} val
+ * @returns {string}
+ */
+function compactNumeric(val) {
+  if (val === null || val === undefined) return '';
+  return String(val).replace(/[+$,]/g, '').trim();
+}
+
+/**
+ * Escapes a single CSV field per RFC 4180 when it contains commas, quotes, or newlines.
+ * @param {string|number} val
+ * @returns {string}
+ */
+function escapeCsvField(val) {
+  const str = String(val ?? '').trim();
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Formats trading rows into a compact CSV string with high-signal fields,
+ * truncating oldest rows cleanly if the payload would exceed maxChars.
+ * @param {Array<Array<string>>} allRows
+ * @param {number} [maxChars=2000000]
+ * @returns {{ csv: string, truncated: boolean, includedRows: number }}
+ */
+function formatRowsAsCompactCsv(allRows, maxChars = 2000000) {
+  const header = 'Date,Ticker,Insider,Title,Type,Price,DeltaOwn,Value';
+  const lines = [header];
+  let totalChars = header.length;
+  let truncated = false;
+
+  for (const r of allRows) {
+    const rawDate = String(r[1] || r[0] || '').trim();
+    const date = rawDate.length > 10 ? rawDate.slice(0, 10) : rawDate;
+    const fields = [
+      date,
+      r[2] || '',
+      r[4] || '',
+      r[5] || '',
+      compactTradeType(r[6]),
+      compactNumeric(r[7]),
+      String(r[10] ?? '').replace(/^\+/, '').trim(),
+      compactNumeric(r[11])
+    ];
+
+    const line = fields.map(escapeCsvField).join(',');
+    if (totalChars + 1 + line.length > maxChars) {
+      truncated = true;
+      break;
+    }
+
+    lines.push(line);
+    totalChars += 1 + line.length;
+  }
+
+  return {
+    csv: lines.join('\n'),
+    truncated,
+    includedRows: lines.length - 1
+  };
+}
+
+/**
  * Sends insider trading data to Google Gemini for AI-driven analysis and insights.
  * @param {Array<Array<string>>} allRows - Array of trading row values
  * @returns {Promise<string|null>} Generated analysis markdown or null on error
@@ -200,29 +280,19 @@ async function analyzeWithGemini(allRows) {
     return null;
   }
 
-  // Format all rows into JSON. JSON is highly structured and well-understood by Gemini for tabular data.
-  const formattedData = allRows.map(r => ({
-    Date: r[1] || r[0],
-    Ticker: r[2],
-    Company: r[3],
-    Insider: r[4],
-    Type: r[6],
-    Price: r[7],
-    Qty: r[8],
-    Value: r[11]
-  }));
+  const { csv: dataString, truncated, includedRows } = formatRowsAsCompactCsv(allRows);
 
-  let dataString = JSON.stringify(formattedData);
-
-  // Guard against oversized payload limits (e.g. 2 million characters)
-  if (dataString.length > 2000000) {
-    await log('[Gemini] Data string exceeds 2M characters, truncating older rows to fit prompt limits.');
-    const safeRows = formattedData.slice(0, 15000);
-    dataString = JSON.stringify(safeRows);
+  if (truncated) {
+    await log(
+      `[Gemini] Data exceeded 2M characters; truncated to the most recent ${includedRows} rows to fit prompt limits.`
+    );
   }
 
-  const prompt = `Analyze the following historical and recent insider trading data provided in JSON format. Based on purchases and sales of stocks (Trade Type: P for Purchase, S for Sale), provide an analysis. Find interesting patterns or anomalies in the whole dataset. Assume I have 10000 GBP cash available to invest and want to put in one stock with intention of a return in a week or two, which one or two stocks would you recommend for this purpose and why?
-    This is for hypothetical investments and not financial advice. Give me a risk score for the investment out of 10.
+  const prompt = `Analyze the following historical and recent insider trading data provided in compact CSV format.
+Columns: Date (trade date), Ticker, Insider, Title (insider role), Type (P = Purchase, S = Sale, S+OE = Sale with Option Exercise), Price (USD), DeltaOwn (% change in insider ownership), Value (USD).
+
+Based on purchases, sales, insider roles, and ownership changes, provide an analysis. Find interesting patterns or anomalies in the whole dataset. Assume I have 10000 GBP cash available to invest and want to put in one stock with intention of a return in a week or two, which one or two stocks would you recommend for this purpose and why?
+This is for hypothetical investments and not financial advice. Give me a risk score for the investment out of 10.
 
 Keep your response concise, actionable, and formatted for Discord (you can use bolding, bullet points, and basic markdown, but avoid complex markdown that might not render well or long paragraphs). Limit your response to 1500 characters so it fits nicely in a single Discord message.
 
@@ -283,4 +353,4 @@ ${dataString}`;
   return null;
 }
 
-module.exports = { analyzeWithGemini };
+module.exports = { analyzeWithGemini, formatRowsAsCompactCsv };
