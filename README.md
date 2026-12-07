@@ -53,6 +53,9 @@ This Node.js application scrapes insider trading data from [OpenInsider.com](htt
     DISCORD_WEBHOOK_URL=your_discord_webhook_url
     ENABLE_DISCORD_NOTIFICATIONS=true
     GEMINI_API_KEY=your_gemini_api_key
+    GEMINI_MODEL=gemini-4-hydrogen
+    GEMINI_FALLBACK_MODEL=gemini-3.8-flash
+    GEMINI_THINKING_LEVEL=medium
     ```
 
 ### Discord Notifications
@@ -80,6 +83,12 @@ Run the scraper manually:
 
 ```bash
 node index.js
+```
+
+Run only the Gemini analysis against existing sheet data (without scraping or modifying the sheet):
+
+```bash
+node index.js --analyze-only
 ```
 
 ### Scheduled Execution
